@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mine Safety Monitor</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+
+    <!-- Firebase SDK (Compat) -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+</head>
+<body>
+
+    <!-- LOGIN SCREEN -->
+    <div id="login-section" class="container">
+        <h1>Safety Monitor Login</h1>
+        <div class="role-selection">
+            <button onclick="showLogin('supervisor')">Supervisor</button>
+            <button onclick="showLogin('worker')">Worker</button>
+        </div>
+
+        <div id="supervisor-login" class="login-form hidden">
+            <h2>Supervisor Access</h2>
+            <input type="password" id="sup-password" placeholder="Enter Password">
+            <button onclick="handleSupervisorLogin()">Login</button>
+            <p class="error" id="sup-error"></p>
+        </div>
+
+        <div id="worker-login" class="login-form hidden">
+            <h2>Worker Access</h2>
+            <select id="worker-id-input">
+                <option value="" disabled selected>Select Worker ID</option>
+                <option value="Worker_01">Worker_01</option>
+            </select>
+            <button onclick="handleWorkerLogin()">Login</button>
+            <p class="error" id="worker-error"></p>
+        </div>
+    </div>
+
+    <!-- SUPERVISOR DASHBOARD -->
+    <div id="supervisor-dashboard" class="container hidden">
+        <header>
+            <h1>Supervisor Dashboard</h1>
+            <div>
+                <button class="logout-btn" onclick="clearDatabase()" style="background-color: #dc3545; margin-right: 10px;">Clear Data</button>
+                <button class="logout-btn" onclick="logout()">Logout</button>
+            </div>
+        </header>
+        <div class="video-card-container">
+            <div class="video-header">
+                <h3><span class="live-dot"></span> Live AI Safety Monitor</h3>
+                <span class="ai-badge">YOLOv8 + MediaPipe</span>
+            </div>
+            <div class="video-wrapper">
+                <img src="http://127.0.0.1:5000/video_feed" id="ai-video-feed" alt="Waiting for AI Engine...">
+            </div>
+        </div>
+        <div class="overview">
+            <div class="card">
+                <h3>Active Workers</h3>
+                <span id="active-count">0</span>
+            </div>
+            <div class="card">
+                <h3>Hazard Alerts</h3>
+                <span id="hazard-count" class="text-safe">0</span>
+            </div>
+            <div class="card settings-card">
+                <h3>System Settings</h3>
+                <div class="setting-row">
+                    <label>MQ6 Threshold:</label>
+                    <input type="number" id="set-mq6" placeholder="2000">
+                </div>
+                <div class="setting-row">
+                    <label>MQ7 Threshold:</label>
+                    <input type="number" id="set-mq7" placeholder="1000">
+                </div>
+                <div class="setting-row">
+                    <label>MQ135 Threshold:</label>
+                    <input type="number" id="set-mq135" placeholder="2500">
+                </div>
+                <button onclick="updateThresholds()">Update</button>
+            </div>
+        </div>
+
+        <h3>Live Worker Status</h3>
+        <table id="workers-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>MQ6 (LPG)</th>
+                    <th>MQ7 (CO)</th>
+                    <th>MQ135 (Gas)</th>
+                    <th>Harmful Gas</th>
+                    <th>Air Quality</th>
+                    <th>Status</th>
+                    <th>Fatigue</th>
+                    <th>Helmet Off</th>
+                    <th>Fall</th>
+                    <th>Fire</th>
+                    <th>Emergency (SOS)</th>
+                    <th>Last Update</th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- Populated by JS -->
+            </tbody>
+        </table>
+        <div id="supervisor-map" class="map-container"></div>
+    </div>
+
+    <!-- WORKER DASHBOARD -->
+    <div id="worker-dashboard" class="container hidden">
+        <header>
+            <p>Last Update: <span id="last-update">--</span></p>
+            <h1>Worker #<span id="current-worker-id">--</span></h1>
+            <button class="logout-btn" onclick="logout()">Logout</button>
+        </header>
+
+        <div class="dashboard-grid">
+            <div class="main-panel">
+                <h3>Health & Safety Alerts</h3>
+                <div class="status-grid yes-no-grid">
+                    <div id="card-fatigue" class="sensor-card safe">
+                        <h3>Fatigue</h3>
+                        <div class="value" id="val-fatigue">NO</div>
+                    </div>
+                    <div id="card-helmet" class="sensor-card safe">
+                        <h3>Helmet Removed</h3>
+                        <div class="value" id="val-helmet">NO</div>
+                    </div>
+                    <div id="card-fall" class="sensor-card safe">
+                        <h3>Fall Detected</h3>
+                        <div class="value" id="val-fall">NO</div>
+                    </div>
+                    <div id="card-fire" class="sensor-card safe">
+                        <h3>Fire/Flame</h3>
+                        <div class="value" id="val-fire">NO</div>
+                    </div>
+                    <div id="card-sos" class="sensor-card safe">
+                        <h3>Emergency (SOS)</h3>
+                        <div class="value" id="val-sos">NO</div>
+                </div>
+
+                <h3>Environmental Monitoring</h3>
+                <div class="status-grid">
+
+
+                    <div id="card-gas" class="sensor-card safe">
+                        <h3>Harmful Gas</h3>
+                        <div class="value" id="val-gas">--</div>
+                        <div class="unit">ppm</div>
+                    </div>
+                    <div id="card-air" class="sensor-card safe">
+                        <h3>Air Quality</h3>
+                        <div class="value" id="val-air">--</div>
+                        <div class="unit">AQI</div>
+                    </div>
+                </div>
+                 <div id="worker-map" class="map-container"></div>
+            </div>
+
+            <div class="side-panel">
+                <h3>Gas Exposure</h3>
+                <div class="status-grid single-col">
+                    <div id="card-mq6" class="sensor-card safe">
+                        <h3>MQ6 (LPG)</h3>
+                        <div class="value" id="val-mq6">--</div>
+                        <div class="unit">ppm</div>
+                        <div class="status-text">Safe</div>
+                    </div>
+                    <div id="card-mq7" class="sensor-card safe">
+                        <h3>MQ7 (CO)</h3>
+                        <div class="value" id="val-mq7">--</div>
+                        <div class="unit">ppm</div>
+                        <div class="status-text">Safe</div>
+                    </div>
+                    <div id="card-mq135" class="sensor-card safe">
+                        <h3>MQ135 (Air Quality)</h3>
+                        <div class="value" id="val-mq135">--</div>
+                        <div class="unit">ppm</div>
+                        <div class="status-text">Safe</div>
+                    </div>
+
+                </div>
+
+                <div class="history-section">
+                    <h3>Daily Stats</h3>
+                    <div class="stats-row">
+                        <div class="stat-box">
+                            <span>Working Hours</span>
+                            <strong id="working-hours">0h 0m</strong>
+                        </div>
+                        <div class="stat-box">
+                            <span>Avg Exposure (MQ6)</span>
+                            <strong id="avg-exposure">0</strong>
+                        </div>
+                    </div>
+                    
+                    <h4>Recent Logs</h4>
+                    <ul id="history-list">
+                        <!-- Populated by JS -->
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
